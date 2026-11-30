@@ -14,7 +14,7 @@ DB_PATH = Path(os.environ.get("FREECODE_API_DB", str(ROOT / "data" / "keys.sqlit
 HOST = os.environ.get("FREECODE_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("FREECODE_API_PORT", "8080"))
 PROVIDER_BASE = os.environ.get("FREECODE_PROVIDER_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-PROVIDER_KEY = os.environ.get("FREECODE_PROVIDER_API_KEY", "")
+PROVIDER_KEY = os.environ.get("ALL_TOKEN", "")
 MAX_BODY = 2 * 1024 * 1024
 TIMEOUT = int(os.environ.get("FREECODE_PROVIDER_TIMEOUT", "120"))
 DEFAULT_MODELS = {
@@ -106,7 +106,7 @@ def convert_messages(messages):
         out.append(msg)
     return out
 def provider_request(payload):
-    if not PROVIDER_KEY: raise RuntimeError("Provider is not configured. Set FREECODE_PROVIDER_API_KEY on the server.")
+    if not PROVIDER_KEY: raise RuntimeError("Provider is not configured. Set ALL_TOKEN in the API server process environment.")
     request = Request(PROVIDER_BASE+"/chat/completions", data=json.dumps(payload).encode(),
         headers={"Authorization":"Bearer "+PROVIDER_KEY,"Content-Type":"application/json","Accept":"application/json"}, method="POST")
     try:
@@ -210,11 +210,11 @@ def main():
     print("\nFREECODE API SERVER\n-------------------")
     print("Local origin : http://%s:%s"%(HOST,PORT))
     print("Provider     : "+(urlparse(PROVIDER_BASE).netloc or "(invalid base URL)"))
-    print("Provider key : "+("configured" if PROVIDER_KEY else "NOT CONFIGURED"))
+    print("Provider credential: "+("configured via ALL_TOKEN" if PROVIDER_KEY else "NOT CONFIGURED (set ALL_TOKEN in the server environment)"))
     print("Models       : "+", ".join(MODELS))
     print("\nStart the second tunnel in another terminal:")
     print("cloudflared tunnel --url http://127.0.0.1:%s"%PORT)
-    print("Keep both terminals open. Never put the provider key in browser code.\n")
+    print("Keep both terminals open. ALL_TOKEN is server-side only; never put it in browser code, client tokens, or committed files.\n")
     ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
 if __name__=="__main__":
     try: main()
