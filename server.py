@@ -5,7 +5,6 @@ import base64, json, os, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -84,7 +83,6 @@ def convert_messages(messages):
         out.append(msg)
     return out
 def provider_request(payload):
-    if not PROVIDER_KEY: raise RuntimeError("Provider is not configured. Set ALL_TOKEN in the API server process environment.")
     request = Request(OLLAMA_BASE+"/chat/completions", data=json.dumps(payload).encode(),
         headers={"Content-Type":"application/json","Accept":"application/json"}, method="POST")
     try:
@@ -143,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                     if key in options: upstream[key]=options[key]
             try: result=provider_request(upstream)
             except (RuntimeError,ValueError) as exc:
-                return self.send_json(503 if "not configured" in str(exc) else 502,{"error":str(exc)})
+                return self.send_json(502,{"error":str(exc)})
             choices=result.get("choices") or []
             if not choices: return self.send_json(502,{"error":"provider returned no choices"})
             message=choices[0].get("message") or {}
@@ -166,11 +164,11 @@ def main():
     print("\nFREECODE API SERVER\n-------------------")
     print("Local origin : http://%s:%s"%(HOST,PORT))
     print("Model backend: "+OLLAMA_BASE)
-    print("Authentication: disabled; protect access at the tunnel/network layer)
+    print("Authentication: disabled; protect access at the tunnel/network layer")
     print("Models       : "+", ".join(MODELS))
     print("\nStart the second tunnel in another terminal:")
     print("cloudflared tunnel --url http://127.0.0.1:%s"%PORT)
-    print("Keep both terminals open. ALL_TOKEN is server-side only; never put it in browser code, client tokens, or committed files.\n")
+    print("Keep both terminals open. This endpoint has no authentication; only share it with people you trust.\\n")
     ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
 if __name__=="__main__":
     try: main()
