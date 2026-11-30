@@ -8,12 +8,13 @@ Python 3.9+ is enough; the server uses only the standard library.
 
 \`\`\`bash
 cp .env.example .env
-# Edit .env and set FREECODE_PROVIDER_API_KEY on the server only.
 set -a; source .env; set +a
+# ALL_TOKEN must be set in the server process environment (not in .env).
+export ALL_TOKEN="your-provider-secret"
 python3 server.py
 \`\`\`
 
-Open \`http://127.0.0.1:8080\` to create a FreeCode API key. The provider key must never be placed in the HTML, browser, Android app, or a public Git repository.
+Open \`http://127.0.0.1:8080\` to create a FreeCode API key. The API server reads the private provider credential from the process environment variable ALL_TOKEN. A GitHub Actions secret is only available inside GitHub Actions jobs; it is not automatically copied to a server running on your PC. For a local server, set ALL_TOKEN in the server process environment without saving it in .env. Never put it in HTML, browser code, Android, client tokens, or Git.
 
 ## Second Cloudflare tunnel
 
@@ -30,7 +31,7 @@ Use the resulting HTTPS URL as the API base URL. Keep both processes running. A 
 Desktop FreeCode (Linux/macOS):
 
 \`\`\`bash
-export FREECODE_OLLAMA_URL="https://YOUR-TUNNEL.trycloudflare.com"
+export FREECODE_OLLAMA_URL="https://spoke-quarterly-random-cet.trycloudflare.com"
 export FREECODE_API_TOKEN="fc_your_generated_key"
 freecode
 \`\`\`
@@ -73,4 +74,4 @@ The default aliases (\`llama3.2:3b\`, \`qwen3:4b-q8_0\`, \`qwen3:8b\`) map to \`
 - \`POST /v1/chat/completions\` — OpenAI-compatible chat completions
 - \`POST /api/chat\` — Ollama-compatible chat for FreeCode clients
 
-The provider credential is read from the server environment only. The service binds to localhost by default so Cloudflare Tunnel can reach it without exposing a raw listening port. Do not commit \`.env\`, provider credentials, database files, or generated API keys.
+The provider credential is read from `ALL_TOKEN` in the server process environment only. GitHub Actions secrets are not automatically available to a locally running API process. The service binds to localhost by default so Cloudflare Tunnel can reach it without exposing a raw listening port. Do not commit \`.env\`, provider credentials, database files, or generated API keys.
