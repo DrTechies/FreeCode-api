@@ -14,7 +14,7 @@ HOST = os.environ.get("FREECODE_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("FREECODE_API_PORT", "8080"))
 OLLAMA_BASE = os.environ.get("FREECODE_OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 MAX_BODY = 2 * 1024 * 1024
-TIMEOUT = int(os.environ.get("FREECODE_PROVIDER_TIMEOUT", "120"))
+TIMEOUT = int(os.environ.get("FREECODE_OLLAMA_TIMEOUT", "120"))
 DEFAULT_MODELS = {
     "llama3.2:3b": "llama3.2:3b",
     "qwen3:4b-q8_0": "qwen3:4b-q8_0",
@@ -88,9 +88,9 @@ def provider_request(payload):
         headers={"Content-Type":"application/json","Accept":"application/json"}, method="POST")
     try:
         with urlopen(request, timeout=TIMEOUT) as response: raw = response.read(MAX_BODY+1)
-    except HTTPError as exc: raise RuntimeError("Provider returned HTTP "+str(exc.code)+": "+exc.read(4096).decode("utf-8","replace")) from exc
+    except HTTPError as exc: raise RuntimeError("Ollama returned HTTP "+str(exc.code)+": "+exc.read(4096).decode("utf-8","replace")) from exc
     except (URLError, TimeoutError, OSError) as exc: raise RuntimeError("Could not reach local Ollama: "+str(exc)) from exc
-    if len(raw) > MAX_BODY: raise RuntimeError("Provider response exceeded the response size limit")
+    if len(raw) > MAX_BODY: raise RuntimeError("Ollama response exceeded the response size limit")
     result = json.loads(raw.decode("utf-8"))
     if not isinstance(result, dict): raise RuntimeError("Provider returned an unexpected response")
     return result
@@ -144,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
             except (RuntimeError,ValueError) as exc:
                 return self.send_json(502,{"error":str(exc)})
             choices=result.get("choices") or []
-            if not choices: return self.send_json(502,{"error":"provider returned no choices"})
+            if not choices: return self.send_json(502,{"error":"Ollama returned no choices"})
             message=choices[0].get("message") or {}
             answer={"role":"assistant","content":message.get("content") or ""}
             calls=message.get("tool_calls") or []
@@ -158,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200,{"model":requested,"message":answer,"done":True,"created_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
         try: result=provider_request(payload)
         except (RuntimeError,ValueError) as exc:
-            return self.send_json(502,{"error":{"message":str(exc),"type":"upstream_error"}})
+            return self.send_json(502,{"error":{"message":str(exc),"type":"ollama_error"}})
         return self.send_json(200,result)
 def main():
     
