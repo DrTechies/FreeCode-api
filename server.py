@@ -207,15 +207,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     os.umask(0o077); init_db()
-    print("\\nFREECODE API SERVER\\n-------------------")
+    print("\nFREECODE API SERVER\n-------------------")
     print("Local origin : http://%s:%s"%(HOST,PORT))
     print("Provider     : "+(urlparse(PROVIDER_BASE).netloc or "(invalid base URL)"))
     print("Provider key : "+("configured" if PROVIDER_KEY else "NOT CONFIGURED"))
     print("Models       : "+", ".join(MODELS))
-    print("\\nStart the second tunnel in another terminal:")
+    print("\nStart the second tunnel in another terminal:")
     print("cloudflared tunnel --url http://127.0.0.1:%s"%PORT)
-    print("Keep both terminals open. Never put the provider key in browser code.\\n")
+    print("Keep both terminals open. Never put the provider key in browser code.\n")
     ThreadingHTTPServer((HOST,PORT),Handler).serve_forever()
 if __name__=="__main__":
     try: main()
-    except KeyboardInterrupt: print("\\n[freecode-api] stopped")
+    except KeyboardInterrupt: print("\n[freecode-api] stopped")
