@@ -16,6 +16,7 @@ OLLAMA_BASE = os.environ.get("FREECODE_OLLAMA_BASE_URL", "http://127.0.0.1:11434
 MAX_BODY = 2 * 1024 * 1024
 TIMEOUT = int(os.environ.get("FREECODE_OLLAMA_TIMEOUT", "120"))
 DEFAULT_MODELS = {
+    "freecode": "llama3.2:3b",
     "llama3.2:3b": "llama3.2:3b",
     "qwen3:4b-q8_0": "qwen3:4b-q8_0",
     "qwen3:8b": "qwen3:8b",
