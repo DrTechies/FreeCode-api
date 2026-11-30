@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""FreeCode API: OpenAI-compatible provider proxy with self-managed API keys."""
+"""FreeCode API: unauthenticated local Ollama gateway for trusted tunnel access."""
 from __future__ import annotations
-import base64, hashlib, hmac, json, os, secrets, sqlite3, stat, time, uuid
+import base64, json, os, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -10,18 +10,16 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
 PUBLIC = ROOT / "public"
-DB_PATH = Path(os.environ.get("FREECODE_API_DB", str(ROOT / "data" / "keys.sqlite3")))
 HOST = os.environ.get("FREECODE_API_HOST", "127.0.0.1")
 PORT = int(os.environ.get("FREECODE_API_PORT", "8080"))
-PROVIDER_BASE = os.environ.get("FREECODE_PROVIDER_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-PROVIDER_KEY = os.environ.get("ALL_TOKEN", "")
+OLLAMA_BASE = os.environ.get("FREECODE_OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
 MAX_BODY = 2 * 1024 * 1024
 TIMEOUT = int(os.environ.get("FREECODE_PROVIDER_TIMEOUT", "120"))
 DEFAULT_MODELS = {
-    "llama3.2:3b": "gpt-4o-mini",
-    "qwen3:4b-q8_0": "gpt-4o-mini",
-    "qwen3:8b": "gpt-4o-mini",
-    "gpt-4o-mini": "gpt-4o-mini",
+    "llama3.2:3b": "llama3.2:3b",
+    "qwen3:4b-q8_0": "qwen3:4b-q8_0",
+    "qwen3:8b": "qwen3:8b",
+    "gpt-4o-mini": "llama3.2:3b",
 }
 def load_models():
     raw = os.environ.get("FREECODE_MODEL_MAP", "").strip()
@@ -36,26 +34,6 @@ def load_models():
         raise RuntimeError("Invalid FREECODE_MODEL_MAP: " + str(exc)) from exc
 MODELS = load_models()
 
-def connect_db():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=10)
-    db.row_factory = sqlite3.Row
-    return db
-def init_db():
-    with connect_db() as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS api_keys (
-            id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
-            created_at INTEGER NOT NULL, revoked_at INTEGER)""")
-        db.commit()
-    try: DB_PATH.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    except OSError: pass
-def digest(token): return hashlib.sha256(token.encode("utf-8")).hexdigest()
-def authenticate(header):
-    scheme, _, token = header.partition(" ")
-    if scheme.lower() != "bearer" or not token: return None
-    with connect_db() as db:
-        row = db.execute("SELECT id,name,created_at,revoked_at FROM api_keys WHERE key_hash=?", (digest(token.strip()),)).fetchone()
-    return row if row and row["revoked_at"] is None else None
 def read_json(handler):
     try: length = int(handler.headers.get("Content-Length", "0"))
     except ValueError: raise ValueError("invalid Content-Length")
@@ -107,12 +85,12 @@ def convert_messages(messages):
     return out
 def provider_request(payload):
     if not PROVIDER_KEY: raise RuntimeError("Provider is not configured. Set ALL_TOKEN in the API server process environment.")
-    request = Request(PROVIDER_BASE+"/chat/completions", data=json.dumps(payload).encode(),
-        headers={"Authorization":"Bearer "+PROVIDER_KEY,"Content-Type":"application/json","Accept":"application/json"}, method="POST")
+    request = Request(OLLAMA_BASE+"/chat/completions", data=json.dumps(payload).encode(),
+        headers={"Content-Type":"application/json","Accept":"application/json"}, method="POST")
     try:
         with urlopen(request, timeout=TIMEOUT) as response: raw = response.read(MAX_BODY+1)
     except HTTPError as exc: raise RuntimeError("Provider returned HTTP "+str(exc.code)+": "+exc.read(4096).decode("utf-8","replace")) from exc
-    except (URLError, TimeoutError, OSError) as exc: raise RuntimeError("Could not reach the configured provider: "+str(exc)) from exc
+    except (URLError, TimeoutError, OSError) as exc: raise RuntimeError("Could not reach local Ollama: "+str(exc)) from exc
     if len(raw) > MAX_BODY: raise RuntimeError("Provider response exceeded the response size limit")
     result = json.loads(raw.decode("utf-8"))
     if not isinstance(result, dict): raise RuntimeError("Provider returned an unexpected response")
@@ -125,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type",content_type)
         self.send_header("Access-Control-Allow-Origin","*")
         self.send_header("Access-Control-Allow-Methods","GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers","Authorization, Content-Type")
+        self.send_header("Access-Control-Allow-Headers","Content-Type")
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
@@ -143,23 +121,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200); self.common_headers("text/html; charset=utf-8")
             self.send_header("Content-Length",str(len(raw))); self.end_headers(); self.wfile.write(raw); return
         if path=="/health":
-            return self.send_json(200,{"ok":True,"service":"FreeCode API","provider_configured":bool(PROVIDER_KEY),"models":len(MODELS)})
+            return self.send_json(200,{"ok":True,"service":"FreeCode API","backend":"local-ollama","models":len(MODELS)})
         if path=="/v1/models":
             return self.send_json(200,{"object":"list","data":[{"id":name,"object":"model","owned_by":"freecode"} for name in MODELS]})
         return self.send_json(404,{"error":"not found"})
     def do_POST(self):
         path=urlparse(self.path).path
-        if path=="/v1/keys":
-            try: payload=read_json(self)
-            except (ValueError,UnicodeDecodeError,json.JSONDecodeError) as exc: return self.send_json(400,{"error":str(exc)})
-            name=str(payload.get("name","FreeCode key")).strip()[:64] or "FreeCode key"
-            token="fc_"+secrets.token_urlsafe(32); key_id="key_"+secrets.token_urlsafe(9); created=int(time.time())
-            with connect_db() as db:
-                db.execute("INSERT INTO api_keys(id,name,key_hash,created_at) VALUES(?,?,?,?)",(key_id,name,digest(token),created)); db.commit()
-            return self.send_json(201,{"id":key_id,"name":name,"key":token,"created_at":created})
         if path not in {"/api/chat","/v1/chat/completions"}: return self.send_json(404,{"error":"not found"})
-        if authenticate(self.headers.get("Authorization","")) is None:
-            return self.send_json(401,{"error":"unauthorized","message":"Provide a valid FreeCode API key in the Authorization: Bearer header."})
         try: payload=read_json(self)
         except (ValueError,UnicodeDecodeError,json.JSONDecodeError) as exc: return self.send_json(400,{"error":str(exc)})
         requested=str(payload.get("model","")) or (next(iter(MODELS)) if path=="/api/chat" else "")
@@ -193,24 +161,12 @@ class Handler(BaseHTTPRequestHandler):
         except (RuntimeError,ValueError) as exc:
             return self.send_json(503 if "not configured" in str(exc) else 502,{"error":{"message":str(exc),"type":"upstream_error"}})
         return self.send_json(200,result)
-    def do_DELETE(self):
-        path=urlparse(self.path).path; prefix="/v1/keys/"
-        if not path.startswith(prefix): return self.send_json(404,{"error":"not found"})
-        key_id=path[len(prefix):]
-        if not key_id or "/" in key_id: return self.send_json(404,{"error":"not found"})
-        account=authenticate(self.headers.get("Authorization",""))
-        if account is None or not hmac.compare_digest(str(account["id"]),key_id):
-            return self.send_json(403,{"error":"only this key can revoke itself"})
-        with connect_db() as db:
-            db.execute("UPDATE api_keys SET revoked_at=? WHERE id=?",(int(time.time()),key_id)); db.commit()
-        return self.send_json(200,{"ok":True,"revoked":key_id})
-
 def main():
-    os.umask(0o077); init_db()
+    
     print("\nFREECODE API SERVER\n-------------------")
     print("Local origin : http://%s:%s"%(HOST,PORT))
-    print("Provider     : "+(urlparse(PROVIDER_BASE).netloc or "(invalid base URL)"))
-    print("Provider credential: "+("configured via ALL_TOKEN" if PROVIDER_KEY else "NOT CONFIGURED (set ALL_TOKEN in the server environment)"))
+    print("Model backend: "+OLLAMA_BASE)
+    print("Authentication: disabled; protect access at the tunnel/network layer)
     print("Models       : "+", ".join(MODELS))
     print("\nStart the second tunnel in another terminal:")
     print("cloudflared tunnel --url http://127.0.0.1:%s"%PORT)
