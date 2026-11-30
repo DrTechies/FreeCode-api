@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64, json, os, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlparse
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -100,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
     def common_headers(self, content_type="application/json; charset=utf-8"):
         self.send_header("Content-Type",content_type)
         self.send_header("Access-Control-Allow-Origin","*")
-        self.send_header("Access-Control-Allow-Methods","GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers","Content-Type")
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
@@ -157,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200,{"model":requested,"message":answer,"done":True,"created_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime())})
         try: result=provider_request(payload)
         except (RuntimeError,ValueError) as exc:
-            return self.send_json(503 if "not configured" in str(exc) else 502,{"error":{"message":str(exc),"type":"upstream_error"}})
+            return self.send_json(502,{"error":{"message":str(exc),"type":"upstream_error"}})
         return self.send_json(200,result)
 def main():
     
