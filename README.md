@@ -49,7 +49,7 @@ There are no FreeCode API keys, bearer tokens, provider keys, or account setup. 
 | `FREECODE_MODEL_MAP` | Local aliases | Maps FreeCode model names to installed Ollama models |
 | `FREECODE_API_HOST` | `127.0.0.1` | API bind address; keep loopback when using cloudflared |
 | `FREECODE_API_PORT` | `8080` | API port |
-| `FREECODE_PROVIDER_TIMEOUT` | `120` | Upstream request timeout in seconds |
+| `FREECODE_OLLAMA_TIMEOUT` | `120` | Upstream request timeout in seconds |
 
 ## Endpoints
 
